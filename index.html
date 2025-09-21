@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>موقع شهاب لتحويل النص إلى كلام بأصوات جوجل</title>
+  <style>
+    /* بسيط ومرن — يدعم RTL وLTR */
+    :root{
+      --bg:#0f1724; --card:#0b1220; --accent:#06b6d4; --text:#e6eef6;
+      --muted:#9fb3c7;
+    }
+    body{font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue"; margin:0; background:linear-gradient(180deg,#071021 0%, #061318 100%); color:var(--text); -webkit-font-smoothing:antialiased;}
+    .container{max-width:1100px;margin:24px auto;padding:20px;}
+    header h1{font-size:1.5rem;margin:0 0 10px;}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center;}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:14px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);margin-bottom:12px;}
+    label{display:block;font-size:0.9rem;color:var(--muted);margin-bottom:6px;}
+    select,input[type="text"],textarea{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--text);}
+    .flex{display:flex;gap:10px;}
+    .voices-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px;}
+    .voice{padding:10px;border-radius:10px;background:rgba(255,255,255,0.02);display:flex;flex-direction:column;gap:8px;}
+    button{background:var(--accent);border:none;color:#022;cursor:pointer;padding:8px 10px;border-radius:8px;font-weight:600;}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);font-weight:600;}
+    .row{display:flex;gap:8px;}
+    .dialogs{display:flex;flex-direction:column;gap:10px;margin-top:10px;}
+    .dialog{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+    .dialog .col{display:flex;flex-direction:column;gap:6px;}
+    .visually-hidden{position: absolute !important;height: 1px;width: 1px;overflow: hidden;clip: rect(1px, 1px, 1px, 1px);white-space: nowrap;}
+    /* RTL/LTR toggle helpers */
+    [dir="ltr"] .container{direction:ltr;text-align:left}
+    footer{margin-top:18px;color:var(--muted);font-size:0.85rem}
+    /* keyboard focus */
+    :focus{outline:3px solid rgba(6,182,212,0.22);outline-offset:2px;border-radius:6px}
+  </style>
+</head>
+<body>
+  <div class="container" id="app">
+    <header class="card" role="banner" aria-labelledby="main-title">
+      <h1 id="main-title">موقع شهاب لتحويل النص إلى كلام بأصوات جوجل</h1>
+      <p id="desc">واجهة بسيطة، ثنائية اللغة، ومهيأة لقارئات الشاشة. استخدم Tab للتنقل.</p>
+      <div class="controls" role="region" aria-label="إعدادات اللغة والمفاتيح">
+        <div>
+          <label for="lang-select">اللغة / Language</label>
+          <select id="lang-select" aria-controls="app">
+            <option value="ar" selected>العربية (RTL)</option>
+            <option value="en">English (LTR)</option>
+          </select>
+        </div>
+        <div>
+          <label for="api-key">مفتاح API (اختياري)</label>
+          <input id="api-key" type="text" placeholder="ضع مفتاح Google أو اتركه لاستخدام المفتاح المدمج" />
+        </div>
+        <div style="align-self:end">
+          <button id="save-key">حفظ المفتاح محليًا</button>
+        </div>
+      </div>
+    </header>
+
+    <main role="main" class="card" aria-labelledby="voices-title">
+      <h2 id="voices-title">قائمة أصوات Google المتاحة</h2>
+      <p class="muted">اختر صوتًا لكل متحدث، واضغط معاينة لسماع صوت المتصفح أو استخدم زر التوليد لتنزيل الملف (يتطلّب endpoint خادم).</p>
+
+      <div class="flex" role="region" aria-label="إعدادات الاختيارات">
+        <div style="flex:1">
+          <label for="speaker1">متحدث 1</label>
+          <select id="speaker1" aria-label="متحدث اول"></select>
+        </div>
+        <div style="flex:1">
+          <label for="speaker2">متحدث 2</label>
+          <select id="speaker2" aria-label="متحدث ثاني"></select>
+        </div>
+        <div style="flex:0 0 220px">
+          <label for="preview-voice">معاينة بصوت المتصفح (fallback)</label>
+          <button id="preview" class="ghost">معاينة</button>
+        </div>
+      </div>
+
+      <div class="voices-list" id="voicesList" aria-live="polite"></div>
+      <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.04)">
+
+      <section aria-labelledby="dialogs-title">
+        <h3 id="dialogs-title">الحوارات</h3>
+        <p>كل حوار يحتوي ثلاث مربعات: تعليمات القراءة (اختياري)، نص المتحدث الأول (اختياري)، نص المتحدث الثاني (اختياري).</p>
+        <div>
+          <button id="add-dialog">إضافة حوار</button>
+          <button id="clear-dialogs" class="ghost">مسح جميع الحوارات</button>
+        </div>
+
+        <div class="dialogs" id="dialogs" aria-live="polite"></div>
+
+        <div style="margin-top:12px;" aria-label="إجراءات التحويل">
+          <div class="row">
+            <button id="generate" title="توليد الصوت عبر الخادم">توليد وتحميل الصوت</button>
+            <button id="export-json" class="ghost">تصدير JSON</button>
+            <button id="import-json" class="ghost">استيراد JSON</button>
+            <input id="file-input" type="file" accept="application/json" style="display:none" />
+          </div>
+          <p id="note" style="margin-top:8px;color:var(--muted)">ملاحظة: التنزيل يتطلّب خادمًا يقوم باستدعاء Google TTS أو أي خدمة TTS أخرى. يمكن استخدام زر المعاينة لتجربة الأصوات محليًا.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer role="contentinfo" class="card">
+      <div>صنعت بواسطة شهاب — واجهة تدعم الوصول وقابلة للنشر على GitHub Pages</div>
+      <div style="margin-top:6px;color:var(--muted);font-size:0.85rem">
+        مذكّرة فنية: لتوليد ملفات صوتية ذات جودة Google TTS، يجب أن يكون لديك endpoint خادم يقوم بالمصادقة والاتصال بخدمات Google Cloud (CORS وService Account). راجع التوثيق الرسمي.
+      </div>
+    </footer>
+  </div>
+
+<script>
+/*
+  index.html — موقع شهاب لتحويل النص إلى كلام بأصوات جوجل
+  خصائص مهمة مضمَّنة:
+  - ثنائي اللغة (ar/en) وتبديل اتجاه الصفحة
+  - إمكانية الوصول: aria attributes، keyboard focus، aria-live للعناصر المتغيرة
+  - تخزين API key في localStorage
+  - معاينة صوتية باستخدام Web Speech API (fallback)
+  - دعم إنشاء أي عدد من الحوارات (Add Dialog)
+  - زر "توليد" يرسل البيانات إلى SYNTHESIS_ENDPOINT (يتطلب خادماً)
+*/
+
+/* ====== إعدادات تُعدّلها لو أردت ====== */
+const SYNTHESIS_ENDPOINT = ""; // ضع رابط الـ endpoint الخادم لديك هنا (مثال: https://example.com/api/synthesize)
+/* الـ endpoint المفترض يستقبل: { dialogues: [...], speaker1: 'name', speaker2: 'name', instructions?:..., voiceChoice?:... , apiKey? } 
+   ويرد: { filename: "shahab.mp3", contentBase64: "..." } أو رابط تحميل. */
+
+/* ====== أصوات Google (الأسماء التي طلبتها) ====== */
+const GOOGLE_VOICES = [
+"achernar","achird","algenib","algieba","alnilam","aoede","autonoe","callirrhoe",
+"charon","despina","enceladus","erinome","fenrir","gacrux","iapetus","kore",
+"laomedeia","leda","orus","puck","pulcherrima","rasalgethi","sadachbia",
+"sadaltager","schedar","sulafat","umbriel","vindemiatrix","zephyr","zubenelgenubi"
+];
+
+const LANG = { ar: { dir:'rtl', label:'العربية'}, en: {dir:'ltr', label:'English'} };
+const app = document.getElementById('app');
+const langSelect = document.getElementById('lang-select');
+const apiKeyInput = document.getElementById('api-key');
+const saveKeyBtn = document.getElementById('save-key');
+const speaker1 = document.getElementById('speaker1');
+const speaker2 = document.getElementById('speaker2');
+const voicesList = document.getElementById('voicesList');
+const addDialogBtn = document.getElementById('add-dialog');
+const dialogsContainer = document.getElementById('dialogs');
+const previewBtn = document.getElementById('preview');
+const generateBtn = document.getElementById('generate');
+const exportBtn = document.getElementById('export-json');
+const importBtn = document.getElementById('import-json');
+const fileInput = document.getElementById('file-input');
+const clearDialogsBtn = document.getElementById('clear-dialogs');
+
+const STORAGE_KEY = 'shahab_tts_api_key_v1';
+const DIALOGS_KEY = 'shahab_tts_dialogs_v1';
+
+/* accessibility helpers */
+function createLabelledInput(id, placeholder, ariaLabel) {
+  const el = document.createElement('input');
+  el.type='text'; el.id=id; el.placeholder=placeholder; el.setAttribute('aria-label', ariaLabel);
+  return el;
+}
+
+/* initialize language and layout */
+function setLanguage(lang) {
+  document.documentElement.lang = (lang === 'ar') ? 'ar' : 'en';
+  document.documentElement.dir = LANG[lang].dir;
+  if (LANG[lang].dir === 'rtl') document.body.setAttribute('dir','rtl'); else document.body.setAttribute('dir','ltr');
+  // update any visible labels if you want (omitted for brevity)
+}
+
+langSelect.addEventListener('change', (e)=> setLanguage(e.target.value));
+setLanguage(langSelect.value);
+
+/* load saved API key */
+function loadApiKey(){
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if(stored) { apiKeyInput.value = stored; }
+}
+loadApiKey();
+saveKeyBtn.addEventListener('click', ()=>{
+  localStorage.setItem(STORAGE_KEY, apiKeyInput.value.trim());
+  alert('تم حفظ المفتاح محليًا في localStorage (مستعرضك).');
+});
+
+/* populate voice selects and voice cards */
+function populateVoices(){
+  speaker1.innerHTML = '';
+  speaker2.innerHTML = '';
+  GOOGLE_VOICES.forEach(v=>{
+    const opt1 = document.createElement('option'); opt1.value=v; opt1.textContent=v;
+    const opt2 = opt1.cloneNode(true);
+    speaker1.appendChild(opt1); speaker2.appendChild(opt2);
+
+    const card = document.createElement('div'); card.className='voice';
+    card.tabIndex = 0;
+    card.setAttribute('role','group');
+    card.setAttribute('aria-label','Voice '+v);
+    const title = document.createElement('div'); title.textContent = v; title.style.fontWeight='700';
+    const row = document.createElement('div'); row.className='row';
+    const preview = document.createElement('button'); preview.textContent='معاينة'; preview.className='ghost';
+    preview.addEventListener('click', ()=> previewTextWithVoice(`هذا اختبار صوت ${v}`, v));
+    const assign1 = document.createElement('button'); assign1.textContent='اجعله متحدث 1';
+    assign1.addEventListener('click', ()=> { speaker1.value = v; speaker1.focus(); });
+    const assign2 = document.createElement('button'); assign2.textContent='اجعله متحدث 2';
+    assign2.addEventListener('click', ()=> { speaker2.value = v; speaker2.focus(); });
+    row.appendChild(preview); row.appendChild(assign1); row.appendChild(assign2);
+    card.appendChild(title); card.appendChild(row);
+    voicesList.appendChild(card);
+  });
+}
+populateVoices();
+
+/* Dialogs management */
+function createDialog(initial = {}) {
+  const wrapper = document.createElement('div'); wrapper.className='dialog card';
+  wrapper.setAttribute('role','region');
+  const col1 = document.createElement('div'); col1.className='col';
+  const col2 = document.createElement('div'); col2.className='col';
+
+  const labelInstr = document.createElement('label'); labelInstr.textContent='تعليمات القراءة (اختياري)';
+  const instr = document.createElement('textarea'); instr.rows=2; instr.placeholder='مثال: اقرأ النص بهدوء'; instr.value = initial.instruction||'';
+  instr.setAttribute('aria-label','تعليمات القراءة');
+
+  const label1 = document.createElement('label'); label1.textContent='متحدث 1';
+  const text1 = document.createElement('textarea'); text1.rows=3; text1.placeholder='نص المتحدث الأول (اختياري)'; text1.value=initial.speaker1||'';
+  text1.setAttribute('aria-label','نص المتحدث الاول');
+
+  const label2 = document.createElement('label'); label2.textContent='متحدث 2';
+  const text2 = document.createElement('textarea'); text2.rows=3; text2.placeholder='نص المتحدث الثاني (اختياري)'; text2.value=initial.speaker2||'';
+  text2.setAttribute('aria-label','نص المتحدث الثاني');
+
+  const removeBtn = document.createElement('button'); removeBtn.textContent='حذف الحوار'; removeBtn.className='ghost';
+  removeBtn.addEventListener('click', ()=> { wrapper.remove(); saveDialogsToStorage(); });
+
+  col1.appendChild(labelInstr); col1.appendChild(instr); col1.appendChild(label1); col1.appendChild(text1);
+  col2.appendChild(label2); col2.appendChild(text2); col2.appendChild(removeBtn);
+
+  wrapper.appendChild(col1); wrapper.appendChild(col2);
+  wrapper.dataset.created = Date.now();
+
+  // autosave on input
+  [instr,text1,text2].forEach(el=> el.addEventListener('input', saveDialogsToStorage));
+
+  return wrapper;
+}
+addDialogBtn.addEventListener('click', ()=> {
+  dialogsContainer.appendChild(createDialog());
+  dialogsContainer.lastElementChild.scrollIntoView({behavior:'smooth',block:'center'});
+  saveDialogsToStorage();
+});
+clearDialogsBtn.addEventListener('click', ()=> {
+  if(confirm('هل تريد مسح جميع الحوارات؟')) { dialogsContainer.innerHTML=''; saveDialogsToStorage(); }
+});
+
+/* persistence for dialogs */
+function saveDialogsToStorage(){
+  const data = Array.from(dialogsContainer.children).map(node=>{
+    const ta = node.querySelectorAll('textarea');
+    return { instruction: ta[0].value, speaker1: ta[1].value, speaker2: ta[2].value };
+  });
+  localStorage.setItem(DIALOGS_KEY, JSON.stringify(data));
+}
+function loadDialogsFromStorage(){
+  const raw = localStorage.getItem(DIALOGS_KEY);
+  if(raw) {
+    try{
+      const arr = JSON.parse(raw);
+      dialogsContainer.innerHTML='';
+      arr.forEach(a=> dialogsContainer.appendChild(createDialog(a)));
+    }catch(e){}
+  } else { // create one dialog by default
+    dialogsContainer.appendChild(createDialog());
+  }
+}
+loadDialogsFromStorage();
+
+/* Preview using Web Speech API (fallback) */
+function previewTextWithVoice(text, voiceName){
+  // Web Speech API uses browser voices; we'll pick a close match by name if possible.
+  if(!('speechSynthesis' in window)) { alert('متصفحك لا يدعم Web Speech API للمعاينة.'); return; }
+  const utter = new SpeechSynthesisUtterance(text);
+  // try to match a browser voice by part of name (best-effort)
+  const voices = speechSynthesis.getVoices();
+  const match = voices.find(v=> v.name.toLowerCase().includes(voiceName.toLowerCase()));
+  if(match) utter.voice = match;
+  // if lang is arabic set local lang
+  utter.lang = (document.documentElement.lang==='ar') ? 'ar-SA' : 'en-US';
+  utter.rate = 1;
+  utter.pitch = 1;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utter);
+}
+
+/* Play preview for assembled dialogues using selected speaker voices */
+previewBtn.addEventListener('click', ()=>{
+  const all = collectDialogues();
+  if(all.dialogues.length===0) { alert('لا يوجد نصوص للمعاينة'); return; }
+  // assemble a simple text: for each dialog emit instruction then speaker1 then speaker2
+  const assembled = all.dialogues.map(d=>{
+    return [d.instruction, d.speaker1?('متحدث1: '+d.speaker1):'', d.speaker2?('متحدث2: '+d.speaker2):''].filter(Boolean).join('. ');
+  }).join('. --- ');
+  // use speaker1 selection to try matching voice name
+  previewTextWithVoice(assembled, all.speaker1 || all.speaker2 || '');
+});
+
+/* collect dialogues into structure */
+function collectDialogues(){
+  const dialogues = Array.from(dialogsContainer.children).map(node=>{
+    const ta = node.querySelectorAll('textarea');
+    return { instruction: ta[0].value.trim(), speaker1: ta[1].value.trim(), speaker2: ta[2].value.trim() };
+  }).filter(d=> d.instruction || d.speaker1 || d.speaker2); // drop empty
+  return { dialogues, speaker1: speaker1.value, speaker2: speaker2.value, apiKey: apiKeyInput.value.trim() };
+}
+
+/* Export/Import JSON */
+exportBtn.addEventListener('click', ()=>{
+  const data = collectDialogues();
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='shahab_dialogs.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+importBtn.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', ()=>{
+  const f = fileInput.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = ()=> {
+    try{
+      const obj = JSON.parse(reader.result);
+      dialogsContainer.innerHTML='';
+      (obj.dialogues||[]).forEach(d=> dialogsContainer.appendChild(createDialog(d)));
+      if(obj.speaker1) speaker1.value = obj.speaker1;
+      if(obj.speaker2) speaker2.value = obj.speaker2;
+      saveDialogsToStorage();
+      alert('تم استيراد البيانات.');
+    }catch(e){ alert('خطأ في ملف JSON'); }
+  };
+  reader.readAsText(f);
+});
+
+/* Generate / Download via server endpoint */
+generateBtn.addEventListener('click', async ()=>{
+  const payload = collectDialogues();
+  if(payload.dialogues.length===0){ alert('لا يوجد نصوص للتحويل'); return; }
+  const apiKey = payload.apiKey || localStorage.getItem(STORAGE_KEY) || '';
+  if(!SYNTHESIS_ENDPOINT){
+    alert('لم يتم تكوين رابط الخادم (SYNTHESIS_ENDPOINT) داخل ملف HTML. المعاينة تعمل محليًا فقط. إن أردت تنزيل ملفات عالية الجودة، ضع رابط endpoint خادم يقوم بالاتصال بـ Google TTS.');
+    return;
+  }
+  // send to server
+  try{
+    generateBtn.disabled = true; generateBtn.textContent='جارٍ التوليد...';
+    const res = await fetch(SYNTHESIS_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify({ dialogues: payload.dialogues, speaker1: payload.speaker1, speaker2: payload.speaker2, apiKey })
+    });
+    if(!res.ok) throw new Error('خطأ من الخادم: '+res.status);
+    const data = await res.json();
+    // expect { filename, contentBase64 } or { url }
+    if(data.url){
+      // direct URL to file
+      window.open(data.url, '_blank');
+    } else if(data.contentBase64){
+      const bin = atob(data.contentBase64);
+      const len = bin.length;
+      const arr = new Uint8Array(len);
+      for(let i=0;i<len;i++) arr[i]=bin.charCodeAt(i);
+      const blob = new Blob([arr], {type: data.mime || 'audio/mpeg'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = data.filename || 'shahab_tts.mp3'; a.click();
+      URL.revokeObjectURL(a.href);
+    } else {
+      alert('استجابة غير متوقعة من الخادم.');
+    }
+  }catch(err){
+    console.error(err);
+    alert('فشل التوليد: '+err.message);
+  } finally {
+    generateBtn.disabled = false; generateBtn.textContent='توليد وتحميل الصوت';
+  }
+});
+
+/* keyboard accessibility: Enter on voice card triggers preview */
+voicesList.addEventListener('keydown',(e)=>{
+  if(e.key==='Enter'){
+    const card = e.target.closest('.voice');
+    if(card){
+      const title = card.querySelector('div').textContent;
+      previewTextWithVoice('هذا اختبار صوت '+title, title);
+    }
+  }
+});
+
+/* initial focus helpers */
+document.addEventListener('keydown',(e)=> {
+  if(e.key==='/' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA'){ e.preventDefault(); apiKeyInput.focus(); }
+});
+
+/* Load saved dialogs when page loads (done above) */
+
+/* Note about server implementation (مثال خادم بسيط):
+   - الخادم يتلقى POST JSON من المتصفح، يحتوي النصوص واسم الصوت والمفتاح API.
+   - الخادم يقوم باستخدام Google Cloud Text-to-Speech SDK أو REST API مع Service Account أو API Key (حسب التكوين) لتنزيل ملف صوتي.
+   - الخادم يعيد JSON: { filename: 'out.mp3', contentBase64: '...' } أو { url: 'https://...' }.
+   IMPORTANT: لا تضع مفاتيح Google مباشرة في الواجهة العامة للعموم — استخدم خادمًا وسيطًا (proxy/server) يحمي مفتاحك.
+   لمعلومات إضافية عن واجهات Google TTS ومتطلبات المصادقة راجع: https://cloud.google.com/text-to-speech/docs/reference/rest
+*/
+</script>
+</body>
+</html>
